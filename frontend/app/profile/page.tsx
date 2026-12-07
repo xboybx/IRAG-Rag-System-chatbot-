@@ -12,16 +12,25 @@ export default function ProfilePage() {
     const router = useRouter();
     const [mounted, setMounted] = useState(false);
     const dispatch = useAppDispatch();
-    const { user, isLoading } = useAppSelector((state) => state.auth);
+    const { user, isLoading, isAuthenticated, isCheckingAuth } = useAppSelector((state) => state.auth);
 
     useEffect(() => {
         setMounted(true);
-        dispatch(fetchCurrentUser());
-    }, [dispatch]);
+    }, []);
+
+    useEffect(() => {
+        if (!isCheckingAuth && !isAuthenticated) {
+            router.replace('/login');
+            return;
+        }
+        if (isAuthenticated) {
+            dispatch(fetchCurrentUser());
+        }
+    }, [dispatch, isAuthenticated, isCheckingAuth, router]);
 
     const handleLogout = async () => {
         await dispatch(logoutUser());
-        router.push('/');
+        router.replace('/');
     };
 
     if (!mounted || isLoading) {

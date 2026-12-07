@@ -1,5 +1,6 @@
 import { createSlice, createAsyncThunk, PayloadAction } from "@reduxjs/toolkit";
 import axiosInstance from "../axiosInstance";
+import { logoutUser } from "./UserSlice";
 
 export interface Conversation {
     id: string;
@@ -106,6 +107,20 @@ const conversationsHistory = createSlice({
         // Create Conversation
         builder.addCase(createConversation.fulfilled, (state, action) => {
             state.conversations.unshift(action.payload);
+        });
+
+        // Clear history on logout (no item retention)
+        builder.addCase(logoutUser.fulfilled, (state) => {
+            state.conversations = [];
+            state.isLoading = false;
+            state.isError = false;
+            state.error = "";
+        });
+        builder.addCase(logoutUser.rejected, (state) => {
+            state.conversations = [];
+            state.isLoading = false;
+            state.isError = false;
+            state.error = "";
         });
     },
 });

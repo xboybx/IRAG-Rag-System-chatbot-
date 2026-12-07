@@ -1,6 +1,15 @@
 const UserModel = require("../models/UserModel");
 const jwt = require("jsonwebtoken");
 
+const getCookieOptions = (req) => {
+    const isHttps = req.secure || req.headers["x-forwarded-proto"] === "https";
+    return {
+        httpOnly: true,
+        secure: isHttps,
+        sameSite: isHttps ? "None" : "Lax",
+    };
+};
+
 
 //Register User Controller
 const User_Register = async (req, res) => {
@@ -48,20 +57,18 @@ const User_Register = async (req, res) => {
             })
         }
 
+        const cookieOptions = getCookieOptions(req);
+
         // Set Refresh Token as HttpOnly Cookie
         res.cookie("refreshToken", refreshToken, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "None",
-            maxAge: 7 * 24 * 60 * 60 * 1000, // 7 days
+            ...cookieOptions,
+            maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
         });
 
         // Set Access Token as HttpOnly Cookie
         res.cookie("token", accessToken, {
-            httpOnly: true, // Should be true, accessible only by server
-            secure: true,
-            sameSite: "None",
-            maxAge: 15 * 60 * 1000, // 15 minutes
+            ...cookieOptions,
+            maxAge: 60 * 60 * 1000, // 1 hour
         });
 
         return res.status(201).json({
@@ -117,20 +124,18 @@ const User_Login = async (req, res) => {
         const accessToken = user.generateAccessToken();
         const refreshToken = user.generateRefreshToken();
 
+        const cookieOptions = getCookieOptions(req);
+
         // Set Refresh Token as HttpOnly Cookie
         res.cookie("refreshToken", refreshToken, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "None",
-            maxAge: 7 * 24 * 60 * 60 * 1000,
+            ...cookieOptions,
+            maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
         });
 
         // Set Access Token as HttpOnly Cookie
         res.cookie("token", accessToken, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "None",
-            maxAge: 15 * 60 * 1000, // 15 mins
+            ...cookieOptions,
+            maxAge: 60 * 60 * 1000, // 1 hour
         });
 
         return res.status(201).json({
@@ -157,19 +162,11 @@ const User_Login = async (req, res) => {
 const User_Logout = async (req, res) => {
     try {
 
-        res.clearCookie("token", {
-            httpOnly: true,
-            secure: true,
-            sameSite: "None",
+        const cookieOptions = getCookieOptions(req);
 
-        });
+        res.clearCookie("token", cookieOptions);
 
-        res.clearCookie("refreshToken", {
-            httpOnly: true,
-            secure: true,
-            sameSite: "None",
-
-        });
+        res.clearCookie("refreshToken", cookieOptions);
 
         return res.status(201).json({
             message: "User Logged Out Successfully"
@@ -217,8 +214,8 @@ When they expire, the user shouldn't be logged out.
 The Refresh Token (stored securely in a cookie) is used to get a new Access Token without asking for the password again. */
 const User_Refresh = async (req, res) => {
     try {
-        // 1. Get the refresh token from cookies
-        const refreshTokenCookie = req.cookies.refreshToken || req.cookies.token; // Fallback for transition
+        // 1. Get the refresh token from cookies or request body fallback
+        const refreshTokenCookie = req.cookies.refreshToken || req.body?.refreshToken || req.cookies.token; // Fallback for transition
 
         if (!refreshTokenCookie) {
             return res.status(400).json({
@@ -242,20 +239,18 @@ const User_Refresh = async (req, res) => {
         const newRefreshToken = user.generateRefreshToken();
         const newAccessToken = user.generateAccessToken();
 
+        const cookieOptions = getCookieOptions(req);
+
         // 1. Refresh Token
         res.cookie("refreshToken", newRefreshToken, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "None",
-            maxAge: 7 * 24 * 60 * 60 * 1000,
+            ...cookieOptions,
+            maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
         });
 
         // 2. Access Token
         res.cookie("token", newAccessToken, {
-            httpOnly: true,
-            secure: true,
-            sameSite: "None",
-            maxAge: 15 * 60 * 1000, // 15 mins
+            ...cookieOptions,
+            maxAge: 60 * 60 * 1000, // 1 hour
         });
 
         return res.status(201).json({

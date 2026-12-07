@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useAppDispatch, useAppSelector } from '@/Redux/hooks';
 import { checkAuth } from '@/Redux/Features/UserSlice';
 import { useRouter, usePathname } from 'next/navigation';
@@ -12,21 +12,21 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
     const pathname = usePathname();
     const { isAuthenticated, isLoading, user, isCheckingAuth } = useAppSelector((state) => state.auth);
 
+    const hasCheckedAuthRef = useRef(false);
+
     useEffect(() => {
-        const initAuth = async () => {
-            if (!isAuthenticated && !user) {
-                dispatch(checkAuth());
-            }
-        };
-        initAuth();
-    }, [dispatch, isAuthenticated, user]);
+        if (!hasCheckedAuthRef.current) {
+            hasCheckedAuthRef.current = true;
+            dispatch(checkAuth());
+        }
+    }, [dispatch]);
 
     useEffect(() => {
         if (!isCheckingAuth) {
             // Protected Routes
             // We want /chat to be accessible, but specific actions (like sending) to be protected.
             // So we REMOVE '/chat' from here.
-            const protectedRoutes: string[] = []; // Empty for now, add others if needed (e.g. /profile)
+            const protectedRoutes: string[] = ['/profile'];
             const isProtected = protectedRoutes.some(route => pathname?.startsWith(route));
 
             // Auth Routes (login/register) - Redirect if already logged in
@@ -34,12 +34,19 @@ export default function AuthWrapper({ children }: { children: React.ReactNode })
             const isAuthRoute = authRoutes.includes(pathname || '');
 
             if (isProtected && !isAuthenticated) {
-                router.push('/login');
+                router.replace('/login');
             }
 
             if (isAuthRoute && isAuthenticated) {
-                // Redirect to chat if logged in and trying to access login/register
-                router.push('/chat');
+                const redirectPath = typeof window !== 'undefined'
+                    ? sessionStorage.getItem('irag_redirect_after_login')
+                    : null;
+                if (redirectPath) {
+                    sessionStorage.removeItem('irag_redirect_after_login');
+                    router.replace(redirectPath);
+                } else {
+                    router.replace('/chat');
+                }
             }
         }
     }, [isCheckingAuth, isAuthenticated, pathname, router]);

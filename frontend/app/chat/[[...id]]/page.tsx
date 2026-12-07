@@ -2,12 +2,13 @@
 
 import { useState, useEffect, useRef } from 'react';
 import { useParams, useRouter } from 'next/navigation';
+import axios from 'axios';
 import { useTheme } from 'next-themes';
 import { useAppDispatch, useAppSelector } from '@/Redux/hooks';
 import { addMessage, setLoading, setModel, setConversationId, fetchMessages, clearMessages, uploadFile, clearUploadedFile, updateLastMessageContent, fetchAvailableModels } from '@/Redux/Features/Chatslice';
 import { fetchConversations, createConversation } from '@/Redux/Features/ConversationHistorySlice';
 import { toggleSidebar, setUploadModalOpen } from '@/Redux/Features/UIslice';
-import { logoutUser } from '@/Redux/Features/UserSlice';
+import { logoutUser, setToken } from '@/Redux/Features/UserSlice';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -86,6 +87,31 @@ export default function ChatPage() {
         dispatch(fetchAvailableModels());
     }, [dispatch]);
 
+    // Restore pending question into the input only after login (no auto-send, no retention)
+    useEffect(() => {
+        if (isAuthenticated && typeof window !== 'undefined') {
+            const pendingInput = sessionStorage.getItem('irag_pending_input');
+            if (pendingInput) {
+                setInput(pendingInput);
+                sessionStorage.removeItem('irag_pending_input');
+            }
+        }
+    }, [isAuthenticated]);
+
+    const navigateToAuth = (path: '/login' | '/register', draftInput?: string) => {
+        if (typeof window !== 'undefined') {
+            const textToSave = draftInput !== undefined ? draftInput : input;
+            if (textToSave.trim()) {
+                sessionStorage.setItem('irag_pending_input', textToSave);
+            } else {
+                sessionStorage.removeItem('irag_pending_input');
+            }
+            const currentPath = conversationIdParam ? `/chat/${conversationIdParam}` : '/chat';
+            sessionStorage.setItem('irag_redirect_after_login', currentPath);
+        }
+        router.push(path);
+    };
+
     // Auto-scroll to bottom when messages change
     useEffect(() => {
         if (messagesEndRef.current) {
@@ -118,11 +144,10 @@ export default function ChatPage() {
 
     //sending user messgae
     const handleSend = async () => {
-        console.log("First Request")
         if (!input.trim()) return;
 
         if (!isAuthenticated) {
-            router.push('/login');
+            navigateToAuth('/login');
             return;
         }
 
@@ -154,24 +179,57 @@ export default function ChatPage() {
             // which kills the real-time streaming effect in the browser.
             const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:5000';
 
-            const response = await fetch(`${BACKEND_URL}/ai/chat/${urlId}`, {
-                method: 'POST',
-                headers: {
+            const sendChatFetch = (authToken: string | null) => {
+                const headers: Record<string, string> = {
                     'Content-Type': 'application/json',
-                    'Authorization': `Bearer ${token}`,
-                },
-                body: JSON.stringify({
-                    message: userMessage,
-                    selectedModel: backendModelName,
-                    conversationId: currentConversationId,
-                    history: messages, // Send history
-                    // useRag: ragEnabled,
-                    useWebSearch: webSearch
-                }),
-                // IMPORTANT: Send cookies for auth
-                credentials: 'include',
-                signal: abortControllerRef.current.signal
-            });
+                };
+                if (authToken) {
+                    headers['Authorization'] = `Bearer ${authToken}`;
+                }
+                return fetch(`${BACKEND_URL}/ai/chat/${urlId}`, {
+                    method: 'POST',
+                    headers,
+                    body: JSON.stringify({
+                        message: userMessage,
+                        selectedModel: backendModelName,
+                        conversationId: currentConversationId,
+                        history: messages, // Send history
+                        // useRag: ragEnabled,
+                        useWebSearch: webSearch
+                    }),
+                    // IMPORTANT: Send cookies for auth
+                    credentials: 'include',
+                    signal: abortControllerRef.current!.signal
+                });
+            };
+
+            let response = await sendChatFetch(token);
+
+            if (response.status === 401) {
+                try {
+                    const storedRefreshToken = typeof window !== 'undefined'
+                        ? localStorage.getItem('irag_refresh_token')
+                        : null;
+                    const refreshResponse = await axios.post(
+                        `/api/user/refresh`,
+                        storedRefreshToken ? { refreshToken: storedRefreshToken } : {},
+                        { withCredentials: true }
+                    );
+                    if (typeof window !== 'undefined' && refreshResponse.data?.long_lived_Token) {
+                        localStorage.setItem('irag_refresh_token', refreshResponse.data.long_lived_Token);
+                    }
+                    const newToken = refreshResponse.data?.short_lived_Token;
+                    if (newToken) {
+                        dispatch(setToken(newToken));
+                        response = await sendChatFetch(newToken);
+                    }
+                } catch {
+                    dispatch(setLoading(false));
+                    await dispatch(logoutUser());
+                    navigateToAuth('/login', userMessage);
+                    return;
+                }
+            }
 
 
             if (!response.ok) {
@@ -235,7 +293,7 @@ export default function ChatPage() {
         if (!file) return;
 
         if (!isAuthenticated) {
-            router.push('/login');
+            navigateToAuth('/login');
             return;
         }
 
@@ -478,14 +536,14 @@ export default function ChatPage() {
                                     ) : (
                                         <>
                                             <DropdownMenuItem
-                                                onClick={() => router.push('/login')}
+                                                onClick={() => navigateToAuth('/login')}
                                                 className="cursor-pointer rounded-lg py-2.5 dark:text-white"
                                             >
                                                 <User className="w-4 h-4 mr-2 text-indigo-500" />
                                                 Log in
                                             </DropdownMenuItem>
                                             <DropdownMenuItem
-                                                onClick={() => router.push('/register')}
+                                                onClick={() => navigateToAuth('/register')}
                                                 className="cursor-pointer rounded-lg py-2.5 dark:text-white"
                                             >
                                                 <User className="w-4 h-4 mr-2 text-indigo-500" />

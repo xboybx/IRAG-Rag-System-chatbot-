@@ -1,5 +1,6 @@
 import { createSlice, PayloadAction, createAsyncThunk } from "@reduxjs/toolkit";
 import axiosInstance from "../axiosInstance";
+import { logoutUser } from "./UserSlice";
 
 
 export interface Message {
@@ -242,6 +243,23 @@ const chatSlice = createSlice({
             // Fetch Available Models
             .addCase(fetchAvailableModels.fulfilled, (state, action) => {
                 state.availableModels = action.payload.models || [];
+            })
+            // Clear chat state on logout (no item retention)
+            .addCase(logoutUser.fulfilled, (state) => {
+                state.messages = [];
+                state.currentConversationId = null;
+                state.uploadedFile = null;
+                state.isLoading = false;
+                state.isError = false;
+                state.error = "";
+            })
+            .addCase(logoutUser.rejected, (state) => {
+                state.messages = [];
+                state.currentConversationId = null;
+                state.uploadedFile = null;
+                state.isLoading = false;
+                state.isError = false;
+                state.error = "";
             });
     }
 })

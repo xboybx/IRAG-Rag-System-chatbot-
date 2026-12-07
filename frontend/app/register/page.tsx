@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ArrowRight, Mail, Lock, User, Eye, EyeOff } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '@/Redux/hooks';
-import { registerUser } from '@/Redux/Features/UserSlice';
+import { registerUser, clearError } from '@/Redux/Features/UserSlice';
 import { useRouter } from 'next/navigation';
 
 
@@ -23,6 +23,10 @@ export default function RegisterPage() {
     const { isLoading, isError, errorMessage } = useAppSelector((state) => state.auth);
     const [localError, setLocalError] = useState('');
 
+    useEffect(() => {
+        dispatch(clearError());
+    }, [dispatch]);
+
     const handleRegister = async (e: React.FormEvent) => {
         e.preventDefault();
         setLocalError('');
@@ -35,7 +39,15 @@ export default function RegisterPage() {
         const result = await dispatch(registerUser({ name, email, password, confirmPassword }));
 
         if (registerUser.fulfilled.match(result)) {
-            router.push('/chat');
+            const redirectPath = typeof window !== 'undefined'
+                ? sessionStorage.getItem('irag_redirect_after_login')
+                : null;
+            if (redirectPath) {
+                sessionStorage.removeItem('irag_redirect_after_login');
+                router.replace(redirectPath);
+            } else {
+                router.replace('/chat');
+            }
         }
     };
 

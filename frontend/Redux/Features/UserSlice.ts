@@ -31,6 +31,27 @@ const initialState: AuthState = {
 };
 
 
+const REFRESH_TOKEN_KEY = 'irag_refresh_token';
+
+const saveRefreshToken = (token?: string | null) => {
+    if (typeof window !== 'undefined' && token) {
+        localStorage.setItem(REFRESH_TOKEN_KEY, token);
+    }
+};
+
+const getStoredRefreshToken = () => {
+    if (typeof window !== 'undefined') {
+        return localStorage.getItem(REFRESH_TOKEN_KEY);
+    }
+    return null;
+};
+
+const clearStoredRefreshToken = () => {
+    if (typeof window !== 'undefined') {
+        localStorage.removeItem(REFRESH_TOKEN_KEY);
+    }
+};
+
 // --- Async Thunks ---
 
 // Register User
@@ -39,6 +60,7 @@ export const registerUser = createAsyncThunk(
     async (userData: any, { rejectWithValue }) => {
         try {
             const response = await axios.post(`/api/user/register`, userData, { withCredentials: true });
+            saveRefreshToken(response.data?.long_lived_Token);
             return response.data;
         } catch (error: any) {
             return rejectWithValue(error.response?.data?.message || "Registration failed");
@@ -52,6 +74,7 @@ export const loginUser = createAsyncThunk(
     async (userData: any, { rejectWithValue }) => {
         try {
             const response = await axios.post(`/api/user/login`, userData, { withCredentials: true });
+            saveRefreshToken(response.data?.long_lived_Token);
             return response.data;
         } catch (error: any) {
             return rejectWithValue(error.response?.data?.message || "Login failed");
@@ -64,7 +87,12 @@ export const logoutUser = createAsyncThunk(
     "auth/logoutUser",
     async (_, { rejectWithValue }) => {
         try {
-            await axiosInstance.post(`/user/logout`);
+            if (typeof window !== 'undefined') {
+                sessionStorage.removeItem('irag_pending_input');
+                sessionStorage.removeItem('irag_redirect_after_login');
+            }
+            clearStoredRefreshToken();
+            await axios.post(`/api/user/logout`, {}, { withCredentials: true });
             return true;
         } catch (error: any) {
             return rejectWithValue(error.response?.data?.message || "Logout failed");
@@ -78,13 +106,15 @@ export const checkAuth = createAsyncThunk(
     "auth/checkAuth",
     async (_, { rejectWithValue }) => {
         try {
-            // First, try to refresh the token using the HttpOnly cookie
+            const storedRefreshToken = getStoredRefreshToken();
+            // First, try to refresh the token using the HttpOnly cookie (or stored refresh token fallback)
             const refreshResponse = await axios.post(
                 `/api/user/refresh`,
-                {},
+                storedRefreshToken ? { refreshToken: storedRefreshToken } : {},
                 { withCredentials: true }
             );
 
+            saveRefreshToken(refreshResponse.data?.long_lived_Token);
             const newToken = refreshResponse.data.short_lived_Token;
             const user = refreshResponse.data.user;
 
@@ -96,6 +126,7 @@ export const checkAuth = createAsyncThunk(
             if (axios.isAxiosError(error)) {
                 // 400 or 401 means no valid session token was found (user is a guest)
                 if (error.response?.status === 400 || error.response?.status === 401) {
+                    clearStoredRefreshToken();
                     return rejectWithValue("No active session");
                 }
                 return rejectWithValue(error.response?.data?.message || "Session check failed");
@@ -123,9 +154,12 @@ const userSlice = createSlice({
         builder.addCase(registerUser.pending, (state) => {
             state.isLoading = true;
             state.isError = false;
+            state.errorMessage = "";
         });
         builder.addCase(registerUser.fulfilled, (state, action) => {
             state.isLoading = false;
+            state.isError = false;
+            state.errorMessage = "";
             state.user = action.payload.user;
             state.token = action.payload.short_lived_Token;
             state.isAuthenticated = true;
@@ -141,9 +175,12 @@ const userSlice = createSlice({
         builder.addCase(loginUser.pending, (state) => {
             state.isLoading = true;
             state.isError = false;
+            state.errorMessage = "";
         });
         builder.addCase(loginUser.fulfilled, (state, action) => {
             state.isLoading = false;
+            state.isError = false;
+            state.errorMessage = "";
             state.user = action.payload.user;
             state.token = action.payload.short_lived_Token;
             state.isAuthenticated = true;
@@ -159,6 +196,15 @@ const userSlice = createSlice({
             state.user = null;
             state.token = null;
             state.isAuthenticated = false;
+            state.isError = false;
+            state.errorMessage = "";
+        });
+        builder.addCase(logoutUser.rejected, (state) => {
+            state.user = null;
+            state.token = null;
+            state.isAuthenticated = false;
+            state.isError = false;
+            state.errorMessage = "";
         });
 
         // Check Auth

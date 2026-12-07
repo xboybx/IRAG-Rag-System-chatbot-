@@ -98,12 +98,16 @@ const generateResponse = async (messages, selectedModel, toolConfig) => {
                     console.log(`\n--------------------\n[AI Service] Attempting model: ${model}\n--------------------\n`);
 
                     let isToolCall = true;
+                    let toolIteration = 0;
+                    const MAX_TOOL_ITERATIONS = 4;
 
                     while (isToolCall) {
                         /* Now filter the tools wich are true */
-                        const activeTools = availabletools.filter(tool => toolConfig[tool.function.name] === true);
+                        const activeTools = toolIteration < MAX_TOOL_ITERATIONS
+                            ? availabletools.filter(tool => toolConfig[tool.function.name] === true)
+                            : [];
 
-                        // If the array is empty, we must pass 'undefined' to ai , so it doesn't crash
+                        // If the array is empty (or max tool rounds reached), pass 'undefined' to force final answer
                         const finalToolsToPass = activeTools.length > 0 ? activeTools : undefined;
 
                         console.log(`[DEBUG] Call to OpenAI (stream: true) started at ${new Date().toISOString()}`);
@@ -153,30 +157,35 @@ const generateResponse = async (messages, selectedModel, toolConfig) => {
                                 tool_calls: toolCallsArray
                             });
 
-                            for (const toolcall of toolCallsArray) {
-                                let args = {};
-                                try {
-                                    args = JSON.parse(toolcall.function.arguments || "{}");
-                                } catch (e) {
-                                    console.error("JSON parse error for tool arguments:", e);
-                                }
+                            const toolResults = await Promise.all(
+                                toolCallsArray.map(async (toolcall) => {
+                                    let args = {};
+                                    try {
+                                        args = JSON.parse(toolcall.function.arguments || "{}");
+                                    } catch (e) {
+                                        console.error("JSON parse error for tool arguments:", e);
+                                    }
 
-                                if (toolcall.function.name === "perform_web_search") {
-                                    console.log(`🌐 [WEB SEARCH ROUTE] Executing query: "${args.query}"`);
-                                } else {
-                                    console.log(`⚙️ [TOOL ROUTE] Executing tool: "${toolcall.function.name}" with args:`, args);
-                                }
+                                    if (toolcall.function.name === "perform_web_search") {
+                                        console.log(`🌐 [WEB SEARCH ROUTE] Executing query: "${args.query}"`);
+                                    } else {
+                                        console.log(`⚙️ [TOOL ROUTE] Executing tool: "${toolcall.function.name}" with args:`, args);
+                                    }
 
-                                const toolresult = await executeTool(toolcall.function.name, args);
-                                console.log(`✅ [TOOL COMPLETED] Finished: "${toolcall.function.name}"\n`);
+                                    const toolresult = await executeTool(toolcall.function.name, args);
+                                    console.log(`✅ [TOOL COMPLETED] Finished: "${toolcall.function.name}"\n`);
 
-                                currentMessages.push({
-                                    tool_call_id: toolcall.id,
-                                    role: "tool",
-                                    name: toolcall.function.name,
-                                    content: toolresult || "Executed, but returned blank.",
-                                });
-                            }
+                                    return {
+                                        tool_call_id: toolcall.id,
+                                        role: "tool",
+                                        name: toolcall.function.name,
+                                        content: toolresult || "Executed, but returned blank.",
+                                    };
+                                })
+                            );
+
+                            currentMessages.push(...toolResults);
+                            toolIteration += 1;
                             isToolCall = true; // loop will continue
                         } else {
                             isToolCall = false; // We got the final stream, tools are done

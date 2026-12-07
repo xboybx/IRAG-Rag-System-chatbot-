@@ -4,9 +4,9 @@ import Link from 'next/link';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ArrowRight, Mail, Lock, Eye, EyeOff } from 'lucide-react';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useAppDispatch, useAppSelector } from '@/Redux/hooks';
-import { loginUser } from '@/Redux/Features/UserSlice';
+import { loginUser, clearError } from '@/Redux/Features/UserSlice';
 import { useRouter } from 'next/navigation';
 
 
@@ -19,11 +19,23 @@ export default function LoginPage() {
     const router = useRouter();
     const { isLoading, isError, errorMessage } = useAppSelector((state) => state.auth);
 
+    useEffect(() => {
+        dispatch(clearError());
+    }, [dispatch]);
+
     const handleLogin = async (e: React.FormEvent) => {
         e.preventDefault();
         const result = await dispatch(loginUser({ email, password }));
         if (loginUser.fulfilled.match(result)) {
-            router.push('/chat');
+            const redirectPath = typeof window !== 'undefined'
+                ? sessionStorage.getItem('irag_redirect_after_login')
+                : null;
+            if (redirectPath) {
+                sessionStorage.removeItem('irag_redirect_after_login');
+                router.replace(redirectPath);
+            } else {
+                router.replace('/chat');
+            }
         }
     };
 

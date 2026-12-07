@@ -39,14 +39,21 @@ export const setupInterceptors = (store: any) => {
                 originalRequest._retry = true;
 
                 try {
-                    // Attempt to refresh the token using the HttpOnly cookie
+                    const storedRefreshToken = typeof window !== 'undefined'
+                        ? localStorage.getItem('irag_refresh_token')
+                        : null;
+
+                    // Attempt to refresh the token using the HttpOnly cookie (or stored fallback)
                     const refreshResponse = await axios.post(
                         `/api/user/refresh`,
-                        {},
+                        storedRefreshToken ? { refreshToken: storedRefreshToken } : {},
                         { withCredentials: true }
                     );
 
                     const newToken = refreshResponse.data.short_lived_Token;
+                    if (typeof window !== 'undefined' && refreshResponse.data?.long_lived_Token) {
+                        localStorage.setItem('irag_refresh_token', refreshResponse.data.long_lived_Token);
+                    }
 
                     if (newToken) {
                         // Update Redux state with new token

@@ -118,8 +118,11 @@ const chatController = async (req, res) => {
 
         // --- STREAMING OR NORMAL RESPONSE ---
 
-        const toolConfig = { perform_web_search: useWebSearch !== false }; /* default true until user makes it false */
-        console.log(`[Pipeline] 🌐 Web Search Tool: ${toolConfig.perform_web_search ? "ENABLED" : "DISABLED"} | Target Model: "${selectedModel}"`);
+        const toolConfig = {
+            perform_web_search: useWebSearch !== false,
+            scrape_url: true
+        }; /* web search follows user toggle; URL scraping is always available */
+        console.log(`[Pipeline] 🌐 Web Search Tool: ${toolConfig.perform_web_search ? "ENABLED" : "DISABLED"} | 🔗 URL Scraper Tool: ENABLED | Target Model: "${selectedModel}"`);
         const aistream = await generateResponse(contextMessages, selectedModel, toolConfig);
 
         if (aistream.error) {

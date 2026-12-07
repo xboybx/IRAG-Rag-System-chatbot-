@@ -52,7 +52,7 @@ userSchema.methods.comparePassword = async function (password) {
 
 
 userSchema.methods.generateRefreshToken = function () {
-    return jwt.sign({ id: this._id }, process.env.JWT_SECRET, { expiresIn: "7d" });
+    return jwt.sign({ id: this._id }, process.env.JWT_SECRET, { expiresIn: "30d" });
 }
 
 userSchema.methods.generateAccessToken = function () {
